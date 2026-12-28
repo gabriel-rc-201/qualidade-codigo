@@ -1,0 +1,45 @@
+# Qualidade do código a cada merge request.
+#
+#   include:
+#     - remote: https://raw.githubusercontent.com/gabriel-rc-201/qualidade-codigo/v1/templates/quality.yml
+#
+# As variáveis abaixo podem ser sobrepostas no .gitlab-ci.yml do projeto. O comentário exige a
+# variável QUALITY_GITLAB_TOKEN nas configurações de CI/CD; sem ela o relatório só sai no log.
+variables:
+  QUALITY_REPO: https://github.com/gabriel-rc-201/qualidade-codigo.git
+  QUALITY_VERSION: v1
+  QUALITY_TOOL_SHA: ""
+  QUALITY_GO_VERSION: "1.24.2"
+  QUALITY_NODE_VERSION: "24.14.1"
+  QUALITY_NODE_SHA256: ace9fa104992ed0829642629c46ca7bd7fd6e76278cb96c958c4b387d29658ea
+
+quality:
+  stage: test
+  image: golang:${QUALITY_GO_VERSION}-bookworm
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  before_script:
+    - |
+      node="node-v${QUALITY_NODE_VERSION}-linux-x64"
+      curl -fsSLo /tmp/node.tar.gz "https://nodejs.org/dist/v${QUALITY_NODE_VERSION}/${node}.tar.gz"
+      echo "${QUALITY_NODE_SHA256}  /tmp/node.tar.gz" | sha256sum -c -
+      tar -xzf /tmp/node.tar.gz -C /opt
+      export PATH="/opt/${node}/bin:$PATH"
+    - git config --global --add safe.directory "$CI_PROJECT_DIR"
+    - git clone --quiet --depth 1 --branch "$QUALITY_VERSION" "$QUALITY_REPO" /tmp/qualidade-codigo
+    - |
+      found="$(git -C /tmp/qualidade-codigo rev-parse HEAD)"
+      if [ -n "$QUALITY_TOOL_SHA" ] && [ "$found" != "$QUALITY_TOOL_SHA" ]; then
+        echo "a versão $QUALITY_VERSION da ferramenta é o commit $found, e não $QUALITY_TOOL_SHA"
+        exit 1
+      fi
+    - (cd /tmp/qualidade-codigo && env -u QUALITY_GITLAB_TOKEN npm ci --omit=dev --no-audit --no-fund)
+  script:
+    - node /tmp/qualidade-codigo/src/cli.ts ci
+  artifacts:
+    when: always
+    paths:
+      - reports/
+    expire_in: 30 days
