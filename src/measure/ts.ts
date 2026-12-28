@@ -227,6 +227,7 @@ function callsItself(node: ts.CallExpression, name: string): boolean {
 
 function complexity(unit: Unit): { cyclomatic: number; cognitive: number; nesting: number } {
   const total = { cyclomatic: 1, cognitive: 0, nesting: 0 };
+  let recursive = false;
 
   /** `level` pesa a cognitiva; `depth` é o aninhamento de blocos. */
   const visit = (node: ts.Node, level: number, depth: number): void => {
@@ -284,7 +285,7 @@ function complexity(unit: Unit): { cyclomatic: number; cognitive: number; nestin
   const count = (node: ts.Node): void => {
     if (ts.isCaseClause(node)) total.cyclomatic++;
     if (ts.isBreakOrContinueStatement(node) && node.label) total.cognitive++;
-    if (ts.isCallExpression(node) && unit.recursionName && callsItself(node, unit.recursionName)) total.cognitive++;
+    if (ts.isCallExpression(node) && unit.recursionName && callsItself(node, unit.recursionName)) recursive = true;
     if (!ts.isBinaryExpression(node)) return;
     if (node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken) total.cyclomatic++;
     if (!isLogical(node)) return;
@@ -295,5 +296,7 @@ function complexity(unit: Unit): { cyclomatic: number; cognitive: number; nestin
   };
 
   ts.forEachChild(unit.node, (child) => visit(child, 0, 0));
+  // a recursão conta uma vez por função, como no gocognit.
+  if (recursive) total.cognitive++;
   return total;
 }

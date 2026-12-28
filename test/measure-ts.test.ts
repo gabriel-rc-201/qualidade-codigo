@@ -64,6 +64,8 @@ test('switch conta os casos, sem o default', () => {
 test('break com rótulo e recursão somam 1', () => {
   assert.equal(first('function f() { fora: for (;;) { break fora; } }').cognitive, 2);
   assert.equal(first('function f(n: number): number { return f(n - 1); }').cognitive, 1);
+  // como o gocognit: a recursão conta uma vez por função, não por chamada.
+  assert.equal(first('function f(n: number): number { return f(n - 1) + f(n - 2); }').cognitive, 1);
 });
 
 test('else if não aumenta o aninhamento', () => {
