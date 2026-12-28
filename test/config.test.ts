@@ -66,3 +66,8 @@ test('campo inválido é citado na mensagem', () => {
   failsWith(project({ areas: [area], rules: { params: { max: 'muitos' } } }), /rules\.params\.max/);
   failsWith(project({ areas: [area], rules: { params: { level: 'grave' } } }), /rules\.params\.level/);
 });
+
+test('a pasta da área é normalizada', () => {
+  const dirs = ['api/', './api', './', '.'].map((dir) => loadConfig(project({ areas: [{ ...area, dir }] })).areas[0]?.dir);
+  assert.deepEqual(dirs, ['api', 'api', '.', '.']);
+});

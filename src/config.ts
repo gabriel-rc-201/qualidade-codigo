@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, matchesGlob, posix } from 'node:path';
 import { ToolError } from './types.ts';
 import type { AreaConfig, Config, RuleId } from './types.ts';
 
@@ -52,7 +52,8 @@ function area(value: unknown, index: number): AreaConfig {
   return {
     name: text(raw.name, `${at}.name`),
     language,
-    dir: text(raw.dir, `${at}.dir`),
+    // "api/" e "./api" são a mesma pasta que "api"
+    dir: posix.normalize(text(raw.dir, `${at}.dir`)).replace(/\/$/, ''),
     include: texts(raw.include, `${at}.include`),
     exclude: raw.exclude === undefined ? [] : texts(raw.exclude, `${at}.exclude`),
     test: {
@@ -73,6 +74,24 @@ function override(target: object, value: unknown, field: string): void {
     if (key !== 'level' && typeof given !== 'number') fail(at, 'deve ser um número');
     fields[key] = given;
   }
+}
+
+function globs(area: AreaConfig, path: string): { include: boolean; exclude: boolean } {
+  const inside = area.dir === '.' ? path : posix.relative(area.dir, path);
+  const any = (list: string[]) => !inside.startsWith('../') && list.some((glob) => matchesGlob(inside, glob));
+  return { include: any(area.include), exclude: any(area.exclude) };
+}
+
+/** Arquivo de código medido pela área. */
+export function measured(area: AreaConfig, path: string): boolean {
+  const found = globs(area, path);
+  return found.include && !found.exclude;
+}
+
+/** Arquivo que pode mudar a cobertura da área: o código medido e o que foi excluído dele (os testes). */
+export function related(area: AreaConfig, path: string): boolean {
+  const found = globs(area, path);
+  return found.include || found.exclude;
 }
 
 function parse(root: string): Json {

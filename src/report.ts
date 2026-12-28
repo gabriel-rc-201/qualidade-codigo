@@ -1,5 +1,6 @@
 import { BASELINE_PATH, classify, classifyClone } from './baseline.ts';
 import type { Baseline, Status } from './baseline.ts';
+import { measured, related } from './config.ts';
 import { changedRatio, ratio, restrict } from './coverage.ts';
 import type { LineCoverage, Ratio } from './coverage.ts';
 import { duplicatedPercent } from './duplication.ts';
@@ -40,7 +41,7 @@ export interface Report {
   notices: string[];
   rules: { label: string; limit: string; fresh: number; legacy: number; ignored: number }[];
   items: Item[]; // novas ou pioradas no que o MR tocou
-  clones: (Clone & { status: Status })[];
+  clones: (Omit<Clone, 'windows'> & { status: Status })[];
   checks: Check[];
   changed: Ratio & { uncovered: { path: string; lines: number[] }[] };
   areas: ({ name: string; state: AreaState } & Total)[];
@@ -80,6 +81,9 @@ function classifyAll(input: ReportInput): { items: (Item & { touched: boolean })
 
 const isFresh = (status: Status): boolean => status === 'new' || status === 'worsened';
 
+/** Arquivos que o MR mudou ou apagou. Os totais do projeto só são cobrados de quem mexeu neles. */
+const changedPaths = (diff: Diff): string[] => [...diff.files.keys(), ...diff.deleted];
+
 function areaReports(input: ReportInput) {
   const checks: Check[] = [];
   const notices: string[] = [];
@@ -91,7 +95,9 @@ function areaReports(input: ReportInput) {
     if (area.state === 'ok') {
       for (const [path, lines] of coverage) usable.set(path, lines);
       const { tolerance, level } = input.config.coverage;
-      if (result.delta !== null && -result.delta > tolerance + 1e-9) {
+      const config = input.config.areas.find((candidate) => candidate.name === area.name);
+      const touched = config !== undefined && changedPaths(input.diff).some((path) => related(config, path));
+      if (touched && result.delta !== null && -result.delta > tolerance + 1e-9) {
         const value = `${decimal(result.current!, 1)}% (ponto de partida ${decimal(result.baseline!, 1)}%)`;
         checks.push({ rule: 'area-coverage', label: `Cobertura ${code(area.name)}`, value, level });
       }
@@ -126,7 +132,7 @@ export function buildReport(input: ReportInput): Report {
   const { items: everything, warnings } = classifyAll(input);
   const items = everything.filter((item) => item.touched && isFresh(item.status)).map(({ touched, ...item }) => item);
   const clones = input.clones
-    .map((clone) => ({ ...clone, status: classifyClone(clone, baseline) }))
+    .map(({ windows, ...clone }) => ({ ...clone, status: classifyClone({ ...clone, windows }, baseline) }))
     .filter((clone) => isFresh(clone.status))
     .filter((clone) => clone.occurrences.some((o) => touches(diff.files.get(o.path), o.startLine, o.endLine)));
 
@@ -137,7 +143,8 @@ export function buildReport(input: ReportInput): Report {
     checks.unshift({ rule: 'changed-coverage', label: 'Cobertura das linhas alteradas', value, level: config.coverage.level });
   }
   const duplication = total(duplicatedPercent(input.files, input.clones), baseline?.duplication);
-  if (duplication.delta !== null && duplication.delta > config.duplication.tolerance + 1e-9) {
+  const codeChanged = changedPaths(diff).some((path) => config.areas.some((area) => measured(area, path)));
+  if (codeChanged && duplication.delta !== null && duplication.delta > config.duplication.tolerance + 1e-9) {
     const value = `${decimal(duplication.current!, 2)}% (ponto de partida ${decimal(duplication.baseline!, 2)}%)`;
     checks.push({ rule: 'duplication', label: 'Duplicação total', value, level: config.duplication.level });
   }

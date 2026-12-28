@@ -30,3 +30,8 @@ test('o Node da pipeline é conferido pelo hash e atende ao package.json', () =>
   const node = /^ {2}QUALITY_NODE_VERSION: "(\d+)/m.exec(template)?.[1];
   assert.equal(`>=${node}`, engines.node);
 });
+
+test('duas pipelines do mesmo merge request não comentam ao mesmo tempo', () => {
+  assert.match(template, /^ {2}resource_group: quality-\$CI_MERGE_REQUEST_IID$/m);
+  assert.match(template, /^ {2}interruptible: true$/m);
+});

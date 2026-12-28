@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, matchesGlob, posix, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { BASELINE_PATH, readBaseline, writeBaseline } from './baseline.ts';
 import type { Baseline } from './baseline.ts';
-import { loadConfig } from './config.ts';
+import { loadConfig, measured } from './config.ts';
 import { parseGoProfile, parseIstanbul, ratio, restrict } from './coverage.ts';
 import type { LineCoverage } from './coverage.ts';
 import { duplicatedPercent, findClones } from './duplication.ts';
@@ -74,18 +74,10 @@ function testArea(root: string, area: AreaConfig, command: Command, env: NodeJS.
   }
 }
 
-function areaFiles(all: string[], area: AreaConfig): string[] {
-  return all.filter((path) => {
-    const inside = area.dir === '.' ? path : posix.relative(area.dir, path);
-    if (inside.startsWith('../')) return false;
-    return area.include.some((g) => matchesGlob(inside, g)) && !area.exclude.some((g) => matchesGlob(inside, g));
-  });
-}
-
 function measure(root: string, config: Config, env: NodeJS.ProcessEnv): FileMetrics[] {
   const all = listFiles(root);
   return config.areas.flatMap((area) => {
-    const files = areaFiles(all, area);
+    const files = all.filter((path) => measured(area, path));
     if (area.language === 'go') return measureGo(root, files, env);
     return files.map((path) => measureTs(path, readFileSync(join(root, path), 'utf8')));
   });
@@ -106,7 +98,7 @@ function saveBaseline(root: string, config: Config, { files, clones, areas }: Me
     violations: findViolations(files, config.rules)
       .violations.filter((v) => v.ignoreReason === undefined)
       .map(({ rule, path, name, value }) => ({ rule, path, name, value })),
-    clones: clones.map((c) => ({ fingerprint: c.fingerprint, occurrences: c.occurrences.length })),
+    clones: clones.map((c) => ({ fingerprint: c.fingerprint, occurrences: c.occurrences.length, windows: c.windows })),
     duplication: round(duplicatedPercent(files, clones)),
     coverage: Object.fromEntries(coverage),
   };

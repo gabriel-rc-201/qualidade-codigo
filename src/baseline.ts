@@ -10,7 +10,7 @@ export const BASELINE_PATH = 'quality/baseline.json';
 export interface Baseline {
   version: 1;
   violations: { rule: RuleId; path: string; name: string; value: number }[];
-  clones: { fingerprint: string; occurrences: number }[];
+  clones: { fingerprint: string; occurrences: number; windows: string[] }[];
   duplication: number;
   coverage: Record<string, number>; // nome da área → %
 }
@@ -32,10 +32,18 @@ export function classify(
   return { status: violation.value > known.value ? 'worsened' : 'legacy', previous: known.value };
 }
 
+/**
+ * Um clone é novo quando tem algum trecho que não estava duplicado no ponto de partida. Encolher ou dividir
+ * um clone antigo não o torna novo; ganhar mais cópias é piora.
+ */
 export function classifyClone(clone: Clone, baseline: Baseline | null): Status {
-  const known = baseline?.clones.find((entry) => entry.fingerprint === clone.fingerprint);
-  if (!known) return 'new';
-  return clone.occurrences.length > known.occurrences ? 'worsened' : 'legacy';
+  const copies = new Map<string, number>(); // janela → maior número de cópias registrado
+  for (const entry of baseline?.clones ?? []) {
+    for (const window of entry.windows) copies.set(window, Math.max(copies.get(window) ?? 0, entry.occurrences));
+  }
+  const known = clone.windows.reduce((least, window) => Math.min(least, copies.get(window) ?? 0), Infinity);
+  if (known === 0) return 'new';
+  return clone.occurrences.length > known ? 'worsened' : 'legacy';
 }
 
 export function readBaseline(root: string): Baseline | null {

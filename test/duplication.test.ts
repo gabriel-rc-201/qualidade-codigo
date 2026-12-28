@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { classifyClone } from '../src/baseline.ts';
 import { duplicatedPercent, findClones } from '../src/duplication.ts';
 import { measureTs } from '../src/measure/ts.ts';
 
@@ -66,4 +67,54 @@ test('ocorrências no mesmo arquivo nunca se sobrepõem', () => {
 test('sem arquivos o percentual é zero', () => {
   assert.deepEqual(findClones([], opts), []);
   assert.equal(duplicatedPercent([], []), 0);
+});
+
+/** Cópia só do começo do bloco: a assinatura e as primeiras `n` linhas do corpo. */
+const partial = (n: number) => [...block('soma', 40).slice(0, n + 1), '}'];
+
+test('uma terceira cópia parcial não esconde a duplicação que já havia', () => {
+  const pair = [measure('a.ts', block('soma', 40)), measure('b.ts', block('soma', 40))];
+  const before = duplicatedPercent(pair, findClones(pair, opts));
+
+  const short = [...pair, measure('c.ts', partial(8))];
+  const onlyPair = findClones(short, opts);
+  assert.deepEqual(onlyPair.map((c) => places(c)), [['a.ts:1-40', 'b.ts:1-40']]);
+
+  const long = [...pair, measure('c.ts', partial(12))];
+  const clones = findClones(long, opts);
+  assert.deepEqual(clones.map((c) => c.occurrences.length).sort(), [2, 3]);
+  assert.ok(clones.some((c) => c.occurrences.length === 2 && c.occurrences[0]!.endLine === 40));
+  assert.equal(before, 100);
+  assert.ok(duplicatedPercent(long, clones) > 95);
+});
+
+/** Ponto de partida tirado de `before`; devolve a situação de cada clone de `after`. */
+function against(before: string[][], after: string[][]) {
+  const clonesOf = (sources: string[][]) =>
+    findClones(sources.map((source, i) => measure(`${i}.ts`, source)), opts);
+  const baseline = {
+    version: 1 as const, violations: [], duplication: 0, coverage: {},
+    clones: clonesOf(before).map((c) => ({ fingerprint: c.fingerprint, occurrences: c.occurrences.length, windows: c.windows })),
+  };
+  return clonesOf(after).map((clone) => classifyClone(clone, baseline));
+}
+const edit = (lines: string[], at: number) => lines.map((line, i) => (i === at ? line.replace('input.a', 'input.zz') : line));
+
+test('mexer numa cópia de um clone antigo não o torna novo', () => {
+  const big = block('soma', 18);
+  assert.deepEqual(against([big, big], [edit(big, 14), big]), ['legacy']);
+  const huge = block('soma', 32);
+  assert.deepEqual(against([huge, huge], [edit(huge, 15), huge]), ['legacy', 'legacy']);
+});
+
+test('clone que cresce ou que o MR reescreve dos dois lados é novo', () => {
+  const small = block('soma', 14);
+  const grown = block('soma', 24);
+  assert.deepEqual(against([small, small], [grown, grown]), ['new']);
+  assert.deepEqual(against([small, small], [edit(small, 6), edit(small, 6)]).includes('new'), true);
+});
+
+test('mais uma cópia de um clone antigo é piora', () => {
+  const big = block('soma', 18);
+  assert.deepEqual(against([big, big], [big, big, big]), ['worsened']);
 });

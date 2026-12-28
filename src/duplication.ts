@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import type { FileMetrics } from './types.ts';
 
 export interface Occurrence { path: string; startLine: number; endLine: number }
-export interface Clone { fingerprint: string; tokens: number; occurrences: Occurrence[] }
+export interface Clone {
+  fingerprint: string;
+  tokens: number;
+  /** hash de cada janela de `minTokens` do trecho: reconhece um clone antigo que encolheu ou se dividiu */
+  windows: string[];
+  occurrences: Occurrence[];
+}
 
 interface Position { file: number; index: number }
 
@@ -19,23 +25,33 @@ export function findClones(files: FileMetrics[], opts: { minLines: number; minTo
   };
 
   const windows = new Map<string, Position[]>();
-  texts.forEach((tokens, file) => {
+  const keys = texts.map((tokens, file) => {
+    const own: string[] = [];
     for (let index = 0; index + opts.minTokens <= tokens.length; index++) {
-      const key = hash(tokens.slice(index, index + opts.minTokens), 'sha1');
+      const key = hash(tokens.slice(index, index + opts.minTokens), 'sha1').slice(0, 16);
+      own.push(key);
       const group = windows.get(key);
       if (group) group.push({ file, index });
       else windows.set(key, [{ file, index }]);
     }
+    return own;
   });
 
   const clones: Clone[] = [];
   for (const group of windows.values()) {
-    // token anterior igual em todas: a janela faz parte de um clone que começa antes.
-    if (group.length < 2 || sameAt(group, -1)) continue;
-    let length = opts.minTokens;
-    while (sameAt(group, length)) length++;
+    if (group.length < 2) continue;
+    // a janela anterior já cobre esta quando vale para exatamente as mesmas posições. Se ela tem mais
+    // posições (uma cópia parcial, que diverge aqui), este grupo ainda precisa do próprio clone.
+    const [head] = group;
+    if (sameAt(group, -1) && windows.get(keys[head!.file]![head!.index - 1]!)!.length === group.length) continue;
 
-    const occurrences = separate(group, length)
+    let back = 0;
+    while (sameAt(group, -back - 1)) back++;
+    const starts = group.map((p) => ({ file: p.file, index: p.index - back }));
+    let length = opts.minTokens + back;
+    while (sameAt(starts, length)) length++;
+
+    const occurrences = separate(starts, length)
       .map((p) => {
         const tokens = files[p.file]!.tokens;
         return { path: files[p.file]!.path, startLine: tokens[p.index]!.line, endLine: tokens[p.index + length - 1]!.line };
@@ -43,9 +59,10 @@ export function findClones(files: FileMetrics[], opts: { minLines: number; minTo
       .filter((o) => o.endLine - o.startLine + 1 >= opts.minLines);
     if (occurrences.length < 2 || clones.some((clone) => contains(clone, occurrences))) continue;
 
-    const first = group[0]!;
+    const first = starts[0]!;
     const tokens = texts[first.file]!.slice(first.index, first.index + length);
-    clones.push({ fingerprint: hash(tokens, 'sha256'), tokens: length, occurrences });
+    const inside = keys[first.file]!.slice(first.index, first.index + length - opts.minTokens + 1);
+    clones.push({ fingerprint: hash(tokens, 'sha256'), tokens: length, windows: [...new Set(inside)], occurrences });
   }
   return clones;
 }

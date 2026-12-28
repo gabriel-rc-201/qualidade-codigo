@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { listFiles, readDiff, resolveBase, touches } from '../src/git.ts';
 import { ToolError } from '../src/types.ts';
@@ -55,6 +57,7 @@ test('rename puro e arquivo apagado', () => {
   const diff = readDiff(root, 'HEAD');
   assert.deepEqual([...diff.renames], [['novo.ts', 'velho.ts']]);
   assert.equal(diff.files.size, 0);
+  assert.deepEqual([...diff.deleted], ['fora.ts']);
   assert.deepEqual(listFiles(root), ['novo.ts']);
 });
 
@@ -86,4 +89,22 @@ test('touches: linha alterada ou remoção dentro do intervalo', () => {
   assert.equal(touches(change, 10, 20), false); // apagou logo depois do fim
   assert.equal(touches(change, 21, 25), false); // apagou logo antes do começo
   assert.equal(touches(undefined, 1, 99), false);
+});
+
+test('link simbólico, link quebrado e repositório aninhado não rastreados são pulados', () => {
+  const root = repository({ 'a.ts': numbered, 'pasta/x.ts': '1\n' });
+  symlinkSync(join(root, 'pasta'), join(root, 'atalho'));
+  symlinkSync(join(root, 'nada'), join(root, 'quebrado.ts'));
+  write(root, { 'dentro/b.ts': 'b\n' });
+  git(join(root, 'dentro'), 'init', '-q');
+  assert.deepEqual(listFiles(root), ['a.ts', 'pasta/x.ts']);
+  assert.equal(readDiff(root, 'HEAD').files.size, 0);
+});
+
+test('opções de diff do usuário não mudam as linhas alteradas', () => {
+  const root = repository({ 'a.ts': numbered });
+  git(root, 'config', 'diff.interHunkContext', '5');
+  git(root, 'config', 'diff.algorithm', 'histogram');
+  write(root, { 'a.ts': lines('1', '2', '3', '4', 'cinco', '6', '7', '8', 'nove', '10') });
+  assert.deepEqual(sets(readDiff(root, 'HEAD').files.get('a.ts')), { added: [5, 9], deletedAfter: [] });
 });

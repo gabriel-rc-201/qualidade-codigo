@@ -67,12 +67,12 @@ test('ratio por pasta e sem linhas', () => {
 test('cobertura das linhas alteradas lista as não cobertas em ordem', () => {
   const cov: LineCoverage = new Map([['a.ts', new Map([[9, false], [1, true], [2, false], [3, false]])]]);
   const change = { added: new Set([9, 1, 2, 7]), deletedAfter: new Set<number>() };
-  assert.deepEqual(changedRatio(cov, { files: new Map([['a.ts', change]]), renames: new Map() }), {
+  assert.deepEqual(changedRatio(cov, { files: new Map([['a.ts', change]]), renames: new Map(), deleted: new Set() }), {
     covered: 1,
     total: 3,
     percent: (1 / 3) * 100,
     uncovered: [{ path: 'a.ts', lines: [2, 9] }],
   });
-  const docs = { files: new Map([['README.md', change]]), renames: new Map() };
+  const docs = { files: new Map([['README.md', change]]), renames: new Map(), deleted: new Set<string>() };
   assert.deepEqual(changedRatio(cov, docs), { covered: 0, total: 0, percent: null, uncovered: [] });
 });

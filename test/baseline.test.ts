@@ -14,7 +14,7 @@ const violation: Violation = {
 const baseline: Baseline = {
   version: 1,
   violations: [{ rule: 'cognitive', path: 'a.ts', name: 'f', value: 20 }],
-  clones: [{ fingerprint: 'abc', occurrences: 2 }],
+  clones: [{ fingerprint: 'abc', occurrences: 2, windows: ['w1', 'w2'] }],
   duplication: 1.5,
   coverage: { web: 40, api: 60 },
 };
@@ -35,14 +35,15 @@ test('situação contra o ponto de partida', () => {
 });
 
 test('situação de um clone', () => {
-  const clone = (fingerprint: string, count: number) => ({
-    fingerprint, tokens: 80,
+  const clone = (windows: string[], count: number) => ({
+    fingerprint: windows.join(), tokens: 80, windows,
     occurrences: Array.from({ length: count }, (_, i) => ({ path: `${i}.ts`, startLine: 1, endLine: 12 })),
   });
-  assert.equal(classifyClone(clone('abc', 2), baseline), 'legacy');
-  assert.equal(classifyClone(clone('abc', 3), baseline), 'worsened');
-  assert.equal(classifyClone(clone('xyz', 2), baseline), 'new');
-  assert.equal(classifyClone(clone('abc', 2), null), 'new');
+  assert.equal(classifyClone(clone(['w1', 'w2'], 2), baseline), 'legacy');
+  assert.equal(classifyClone(clone(['w2'], 2), baseline), 'legacy');
+  assert.equal(classifyClone(clone(['w1'], 3), baseline), 'worsened');
+  assert.equal(classifyClone(clone(['w1', 'w9'], 2), baseline), 'new');
+  assert.equal(classifyClone(clone(['w1'], 2), null), 'new');
 });
 
 test('grava em ordem estável e lê de volta', () => {

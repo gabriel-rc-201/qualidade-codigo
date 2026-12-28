@@ -16,6 +16,9 @@ variables:
 quality:
   stage: test
   image: golang:${QUALITY_GO_VERSION}-bookworm
+  # um job por vez em cada merge request: dois pushes seguidos não criam dois comentários.
+  resource_group: quality-$CI_MERGE_REQUEST_IID
+  interruptible: true
   variables:
     GIT_DEPTH: "0"
   rules:

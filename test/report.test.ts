@@ -31,6 +31,7 @@ const file = (path: string, functions: FunctionMetric[] = []): FileMetrics => ({
 const changed = (path: string, ...lines: number[]) => ({
   files: new Map([[path, { added: new Set(lines), deletedAfter: new Set<number>() }]]),
   renames: new Map<string, string>(),
+  deleted: new Set<string>(),
 });
 const coverage = (path: string, covered: number, total: number) =>
   new Map([[path, new Map(Array.from({ length: total }, (_, i) => [i + 1, i < covered]))]]);
@@ -106,7 +107,7 @@ test('queda da cobertura da área: 0,6 p.p. é erro e 0,5 não', () => {
 
 test('duplicação: +0,11 é erro e +0,1 não', () => {
   const clones = [{
-    fingerprint: 'abc', tokens: 80,
+    fingerprint: 'abc', tokens: 80, windows: ['w'],
     occurrences: [{ path: 'api/a.go', startLine: 1, endLine: 10 }, { path: 'api/a.go', startLine: 21, endLine: 30 }],
   }]; // 20 de 1000 linhas = 2%
   const failed = (duplication: number) =>
@@ -117,7 +118,7 @@ test('duplicação: +0,11 é erro e +0,1 não', () => {
 
 test('clone novo aparece só se o MR tocou uma das cópias', () => {
   const clones = [{
-    fingerprint: 'abc', tokens: 80,
+    fingerprint: 'abc', tokens: 80, windows: ['w'],
     occurrences: [{ path: 'api/a.go', startLine: 1, endLine: 10 }, { path: 'api/b.go', startLine: 1, endLine: 10 }],
   }];
   const files = [file('api/a.go'), file('api/b.go')];
@@ -163,4 +164,18 @@ test('nome com crase, barra vertical e quebra de linha não quebra a tabela', ()
 test('completo lista também o legado', () => {
   const files = [file('api/b.go', [fn({ name: 'intocada' })])];
   assert.match(render({ files, full: true }), /Todas as violações do projeto[\s\S]*`intocada`/);
+});
+
+test('ponto de partida velho não culpa um MR que não mexeu no código', () => {
+  const clones = [{
+    fingerprint: 'abc', tokens: 80, windows: ['w'],
+    occurrences: [{ path: 'api/a.go', startLine: 1, endLine: 10 }, { path: 'api/a.go', startLine: 21, endLine: 30 }],
+  }];
+  const stale: Baseline = { ...baseline, coverage: { api: 90 }, duplication: 0 };
+  const rules = (diff: ReportInput['diff']) =>
+    buildReport(input({ clones, baseline: stale, diff })).checks.map((c) => c.rule).sort();
+
+  assert.deepEqual(rules(changed('docs/LEIAME.md', 1)), []);
+  assert.deepEqual(rules(changed('api/a.go', 500)), ['area-coverage', 'duplication']);
+  assert.deepEqual(rules({ ...changed('docs/x.md', 1), deleted: new Set(['api/b.go']) }), ['area-coverage', 'duplication']);
 });
